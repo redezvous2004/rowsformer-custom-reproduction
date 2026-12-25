@@ -1,18 +1,12 @@
 import torch
 
+
 def PSNR(img1, img2):
-  mse = torch.mean((img1 - img2) ** 2)
-  if mse == 0:
-    return float('inf')
+  """Mean PSNR in dB over a batch of images in [0, 1]. Averaged per image: one MSE for the whole batch would hide a bad image."""
+  mse = (img1 - img2).pow(2).flatten(1).mean(dim=1).clamp(min=1e-10)
+  return (-10 * torch.log10(mse)).mean().item()
 
-  psnr = 10 * torch.log10(1 ** 2 / mse).item()
-  return psnr
 
-def bit_accuracy(origin_wm, extracted_wm, thresh_hold=0.5):
-  extracted_probs = torch.sigmoid(extracted_wm)
-  extracted_bins = (extracted_probs > thresh_hold).float()
-
-  correct = (extracted_bins == origin_wm).float()
-  accuracy = correct.mean().item() * 100
-
-  return accuracy
+def bit_accuracy(origin_wm, extracted_logits):
+  """Percentage of watermark bits recovered. 50 is what guessing gives."""
+  return ((extracted_logits > 0).float() == origin_wm).float().mean().item() * 100

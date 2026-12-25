@@ -3,28 +3,24 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.transforms.functional as TF
 import random
-import numpy as np
 import kornia
 
 class NoiseLayer(nn.Module):
+  ATTACKS = ('gaussian_noise', 'salt_and_pepper_noise', 'gaussian_blur', 'median_blur', 'cropout', 'dropout', 'rotation', 'scaling')
+
   def __init__(self, attack_types=None):
     super().__init__()
-    if attack_types is None:
-      self.attack_types = [
-          'none',
-          # Non-geometric
-          'gaussian_noise',
-          'salt_and_pepper_noise',
-          'gaussian_blur',
-          'median_blur',
-          # Geometric
-          'cropout',
-          'dropout',
-          'rotation',
-          'scaling',
-      ]
-    else:
-      self.attack_types = attack_types
+    self.attack_types = attack_types or ['none', *self.ATTACKS]
+
+  def seed(self, seed):
+    """Make the attacks that use Python's `random` repeatable; returns the state to give back to `restore`."""
+    state = random.getstate()
+    random.seed(seed)
+    return state
+
+  def restore(self, state):
+    random.setstate(state)
+
   def set_attack_types(self, attack_types):
     self.attack_types = attack_types
   def gaussian_noise(self, x, sigma=None):
@@ -56,7 +52,7 @@ class NoiseLayer(nn.Module):
     attacked_img = torch.where(probs > (1.0 - ratio / 2.0), torch.tensor(0.0, device=x.device), attacked_img)
     return attacked_img
 
-  def gaussian_blur(self, x, kernel_size=5, sigma=2):
+  def gaussian_blur(self, x, sigma=2.0, kernel_size=5):
     '''
         Fixed 2 in training phase
         0.0001 -> 2 in testing phase
@@ -80,7 +76,7 @@ class NoiseLayer(nn.Module):
 
     return attacked_img
 
-  def cropout(self, x, original_img, ratio=0.4):
+  def cropout(self, x, ratio=0.4):
     '''
       Ratio 0.4 during training phase
       Ratio [0.1, 0.5] during testing phase
@@ -101,7 +97,7 @@ class NoiseLayer(nn.Module):
     x[:, :, random_top:random_top + crop_h, random_left:random_left + crop_w] = fill
     return x
 
-  def dropout(self, x, original_img, ratio=0.4):
+  def dropout(self, x, ratio=0.4):
     '''
       Ratio 0.4 during training phase
       Ratio [0.2, 0.6] during testing phase
@@ -131,9 +127,8 @@ class NoiseLayer(nn.Module):
       Ratio [0.6, 2] during testing phase
     '''
     if ratio is None:
-      ratio = torch.rand(1) * 0.8 + 0.7
+      ratio = torch.rand(1).item() * 0.8 + 0.7
 
-    attacked_img = x.clone()
     batch, channels, height, width = x.shape
 
     new_h = int(height * ratio)
@@ -146,29 +141,13 @@ class NoiseLayer(nn.Module):
 
     return attacked_img
 
-  def forward(self, x, origin_imgs=None, attack_type=None, rot_angle=None, scale=None, shear_angle=None):
+  def forward(self, x, attack_type=None, strength=None):
+    """Apply one attack. `strength` overrides the random training strength (sigma, ratio, kernel size, angle or scale)."""
     if attack_type is None:
-      attack_type = np.random.choice(self.attack_types)
+      attack_type = random.choice(self.attack_types)
     if attack_type == 'none':
       return x
-    elif attack_type == 'gaussian_noise':
-      return self.gaussian_noise(x)
-    elif attack_type == 'salt_and_pepper_noise':
-      return self.salt_and_pepper_noise(x)
-    elif attack_type == 'gaussian_blur':
-      return self.gaussian_blur(x)
-    elif attack_type == 'median_blur':
-      return self.median_blur(x)
-    elif attack_type == 'cropout':
-      assert origin_imgs is not None; 'Must pass origin image'
-      return self.cropout(x, origin_imgs)
-    elif attack_type == 'dropout':
-      assert origin_imgs is not None; 'Must pass origin image'
-      return self.dropout(x, origin_imgs)
-    elif attack_type == 'rotation':
-      return self.rotation(x, rot_angle)
-    elif attack_type == 'scaling':
-      return self.scaling(x, scale)
-    else:
-      print("There is no type of that attack")
-      return x
+    if attack_type not in self.ATTACKS:
+      raise ValueError(f'unknown attack {attack_type!r}, expected one of {("none", *self.ATTACKS)}')
+    attack = getattr(self, attack_type)
+    return attack(x) if strength is None else attack(x, strength)
