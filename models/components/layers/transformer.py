@@ -1,4 +1,3 @@
-import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -37,10 +36,8 @@ class Transformer(nn.Module):
     keys = k.view(batch, seq_len, self.num_heads, channels // self.num_heads).transpose(1, 2)
     values = v.view(batch, seq_len, self.num_heads, channels // self.num_heads).transpose(1, 2)
 
-    attn_scores = queries @ keys.transpose(-2, -1) # (batch, num_heads, seq_len, seq_len)
-    attn_scores = F.softmax(attn_scores / (self.head_dim**0.5), dim=-1)
-
-    attn_weights = (attn_scores @ values).transpose(1, 2).reshape(batch, seq_len, channels)
+    attn_weights = F.scaled_dot_product_attention(queries, keys, values)
+    attn_weights = attn_weights.transpose(1, 2).reshape(batch, seq_len, channels)
     x = self.out_proj(attn_weights).transpose(1, 2)
     x = x.view(batch, channels, height, width)
     x = x + residual

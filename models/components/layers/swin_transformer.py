@@ -1,6 +1,6 @@
 import torch
 import torch.nn as nn
-from window_attention import WindowAttention
+from models.components.layers.window_attention import WindowAttention
 
 def window_partition(x, window_size):
   # Non overlapping window
@@ -20,6 +20,10 @@ def window_reverse(windows, window_size, height, width):
   return x
 
 class SwinTransformer(nn.Module):
+  # The first version rolled the shifted windows back by `window_size` instead of `shift_size`, which left the output 4 pixels away
+  # from its residual. Set this to True only to load a checkpoint that was trained with that version.
+  legacy_shift = False
+
   def __init__(self, model_dim, num_heads=4, window_size=8, shift_size=0):
     super().__init__()
     self.model_dim = model_dim
@@ -59,7 +63,8 @@ class SwinTransformer(nn.Module):
 
     if self.shift_size > 0:
       x = x.permute(0, 2, 3, 1).contiguous()
-      x = torch.roll(x, shifts=(self.window_size, self.window_size), dims=(1, 2))
+      undo = self.window_size if self.legacy_shift else self.shift_size
+      x = torch.roll(x, shifts=(undo, undo), dims=(1, 2))
       x = x.permute(0, 3, 1, 2).contiguous() # (batch, channels, height, width)
 
     x = x + residual

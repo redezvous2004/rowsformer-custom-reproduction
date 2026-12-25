@@ -1,13 +1,17 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from layers.transformer import Transformer
+from models.components.layers.transformer import Transformer
 from torch_dct import dct_2d
 
 class FrequencyEnhancedBlock(nn.Module):
   """
   per-patch DCT → frequency magnitude → average → FC → channel attention weights.
   """
+  # The first version flattened each 4x4 patch into a 1x16 row before the DCT, which made the transform one-dimensional.
+  # Set this to True only to load a checkpoint that was trained with that version.
+  legacy_dct = False
+
   def __init__(self, dim, patch_size=4):
     super().__init__()
     self.dim = dim
@@ -41,11 +45,10 @@ class FrequencyEnhancedBlock(nn.Module):
     # (batch, channels, num_patches, ph*pw)
     x_p = x_p.view(batch, channels, num_patches, ph * pw)
     x_p = x_p.permute(0, 2, 1, 3).contiguous()
-    # Reshape (batch*num_patches*channels, 1, 1, ph*pw)
-    x_p = x_p.view(batch * num_patches * channels, 1, 1, ph * pw)
+    patch_shape = (1, ph * pw) if self.legacy_dct else (ph, pw)
+    x_p = x_p.view(batch * num_patches * channels, 1, *patch_shape)
 
-    freq = dct_2d(x_p, norm='ortho')  # (B*P*C, 1, 1, ph*pw)
-    freq = freq.squeeze(1).squeeze(1)                   # (B*P*C, ph*pw)
+    freq = dct_2d(x_p, norm='ortho').flatten(1)          # (B*P*C, ph*pw)
     freq_mag = torch.abs(freq)                           # (B*P*C, ph*pw)
 
     freq_mag = freq_mag.view(batch, num_patches, channels, ph * pw)
