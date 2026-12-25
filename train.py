@@ -1,117 +1,79 @@
+import copy
+
 import torch
 import torch.nn as nn
-from utils.metrics import bit_accuracy, PSNR
 from tqdm import tqdm
 
-def train_epoch(encoder, decoder, noise_layer, dataloader,
-                criterion, optimizer, device, epoch, attack_type=None):
+from utils.metrics import PSNR, bit_accuracy
+
+
+def train_epoch(encoder, decoder, noise_layer, dataloader, criterion, optimizer, device, attack_type=None):
   encoder.train()
   decoder.train()
+  parameters = [*encoder.parameters(), *decoder.parameters()]
+  total = 0.0
 
-  total_losses = {
-      'total': 0,
-      'image_loss': 0,
-      'watermark_loss': 0,
-      'constraint_loss': 0,
-  }
-  num_batches = 0
-  total_acc = 0
-  total_psnr = 0
-
-  pbar = tqdm(dataloader, desc=f'Epoch {epoch}')
-
-  for idx, (images, watermarks) in enumerate(pbar):
-    images = images.to(device)
-    watermarks = watermarks.to(device)
+  for images, watermarks in tqdm(dataloader, leave=False, disable=None):
+    images, watermarks = images.to(device), watermarks.to(device)
 
     optimizer.zero_grad()
-
-
-    watermarked_imgs = encoder(images, watermarks)
-    attacked_imgs = noise_layer(watermarked_imgs, origin_imgs=images, attack_type=attack_type)
-    extracted_wms = decoder(attacked_imgs)
-
-    loss, loss_dict = criterion(
-        images, watermarked_imgs, watermarks, extracted_wms
-    )
+    watermarked = encoder(images, watermarks)
+    extracted = decoder(noise_layer(watermarked, attack_type=attack_type))
+    loss, loss_dict = criterion(images, watermarked, watermarks, extracted)
     loss.backward()
-
-    if idx % 50 == 0:
-      def grad_norm(params_iter):
-        grads = [p.grad for p in params_iter if p.grad is not None]
-        if not grads:
-          return 0.0
-        return torch.sqrt(sum(g.norm()**2 for g in grads)).item()
-
-      print(f"\n  [Grad Norms @ batch {idx}]"
-            f"  dec_fc={grad_norm(decoder.fc.parameters()):.6f}"
-            f"  dec_extractor={grad_norm(decoder.extractor.parameters()):.6f}"
-            f"  enc_output={grad_norm(encoder.output.parameters()):.6f}"
-            f"  enc_wm_encoder={grad_norm(encoder.watermark_encoder.parameters()):.6f}")
-
-    nn.utils.clip_grad_norm_(
-        list(encoder.parameters()) + list(decoder.parameters()),
-        max_norm=5.0
-    )
+    nn.utils.clip_grad_norm_(parameters, max_norm=5.0)
     optimizer.step()
+    total += loss_dict['total']
 
-    with torch.no_grad():
-      acc = bit_accuracy(watermarks, extracted_wms)
-      psnr =  PSNR(images, watermarked_imgs)
+  return total / len(dataloader)
 
-    total_acc += acc
-    total_psnr += psnr
 
-    for key in total_losses:
-      total_losses[key] += loss_dict[key]
-    num_batches += 1
+@torch.no_grad()
+def evaluate(encoder, decoder, noise_layer, dataloader, device, attack_type='none', strength=None, seed=0):
+  """Mean PSNR of the watermarked images and bit accuracy after the attack, over a whole dataset.
 
-    pbar.set_postfix({
-        'loss': f"{loss_dict['total']:.4f}",
-        'img': f"{loss_dict['image_loss']:.4f}",
-        'wm': f"{loss_dict['watermark_loss']:.4f}",
-        'cst': f"{loss_dict['constraint_loss']:.4f}",
-        'acc': f"{acc:.1f}%",
-        'psnr': f"{psnr:.1f}dB"
-    })
-  avg_losses = {k: v / num_batches for k, v in total_losses.items()}
-  avg_acc = total_acc / num_batches
-  avg_psnr = total_psnr / num_batches
-  return avg_losses, avg_acc, avg_psnr
+  The attack is random, so the generators are seeded here: two models, or two epochs, meet exactly the same attacks.
+  """
+  encoder.eval()
+  decoder.eval()
+  python_state = noise_layer.seed(seed)
+  try:
+    with torch.random.fork_rng():
+      torch.manual_seed(seed)
+      psnr = accuracy = count = 0
+      for images, watermarks in dataloader:
+        images, watermarks = images.to(device), watermarks.to(device)
+        watermarked = encoder(images, watermarks)
+        extracted = decoder(noise_layer(watermarked, attack_type=attack_type, strength=strength))
+        psnr += PSNR(images, watermarked) * len(images)
+        accuracy += bit_accuracy(watermarks, extracted) * len(images)
+        count += len(images)
+  finally:
+    noise_layer.restore(python_state)
+  return psnr / count, accuracy / count
 
-def train(encoder, decoder, noise_layer, train_loader, criterion, optimizer, scheduler, device, num_epochs=10, patience=5, attack_type=None):
-  best = 0
-  patience_counter = 0
+
+def train(encoder, decoder, noise_layer, train_loader, valid_loader, criterion, optimizer, scheduler, device,
+          num_epochs=10, attack_type=None, history=None, phase=''):
+  """Train one phase and leave the weights of its best epoch in the models.
+
+  Best = highest bit accuracy on the *validation* images, then highest PSNR (accuracy saturates at 100%).
+  """
+  best_score, best_state = None, None
   for epoch in range(num_epochs):
-    train_losses, train_acc, train_psnr = train_epoch(
-        encoder, decoder, noise_layer, train_loader,
-        criterion, optimizer, device, epoch, attack_type
-    )
+    loss = train_epoch(encoder, decoder, noise_layer, train_loader, criterion, optimizer, device, attack_type)
     scheduler.step()
-    print(f"\nEpoch {epoch} Summary:")
-    print(f"  Total Loss: {train_losses['total']:.6f}")
-    print(f"  Image Loss: {train_losses['image_loss']:.6f}")
-    print(f"  Watermark Loss: {train_losses['watermark_loss']:.6f}")
-    print(f"  Constraint Loss: {train_losses['constraint_loss']:.6f}")
-    print(f"  Bit Accuracy:    {train_acc:.2f}%")
-    print(f"  PSNR:             {train_psnr:.2f} dB")
-    print(f"  Learning Rate: {scheduler.get_last_lr()[0]:.6f}")
+    psnr, accuracy = evaluate(encoder, decoder, noise_layer, valid_loader, device, attack_type or 'none')
+    print(f'{phase} epoch {epoch + 1:2d}/{num_epochs}  loss {loss:.4f}  val bit accuracy {accuracy:6.2f}%  val PSNR {psnr:5.2f} dB',
+          flush=True)
+    if history is not None:
+      history.append({'phase': phase, 'epoch': epoch + 1, 'loss': loss, 'val_accuracy': accuracy, 'val_psnr': psnr})
 
-    if train_acc > best:
-      best = train_acc
-      patience_counter = 0
-      torch.save({
-          'epoch': epoch,
-          'encoder_state': encoder.state_dict(),
-          'decoder_state': decoder.state_dict(),
-          'optimizer_state': optimizer.state_dict(),
-          'loss': train_losses['total'],
-          'bit_accuracy': train_acc,
-          'psnr': train_psnr
-      }, 'best_model.pth')
-      print(f"Saved best model with acc = {best:.2f}, psnr = {train_psnr:.2f}%")
-    else:
-      patience_counter += 1
-      if patience_counter >= patience:
-        print("Early stopping at epoch {epoch}")
-        break
+    score = (round(accuracy, 2), psnr)
+    if best_score is None or score > best_score:
+      best_score = score
+      best_state = copy.deepcopy((encoder.state_dict(), decoder.state_dict()))
+
+  encoder.load_state_dict(best_state[0])
+  decoder.load_state_dict(best_state[1])
+  return best_score

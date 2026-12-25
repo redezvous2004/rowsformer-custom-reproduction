@@ -1,4 +1,3 @@
-import torch
 import torch.nn as nn
 from models.components.feature_extractor import LocalFeatureExtractor
 from models.components.FETB import FETB

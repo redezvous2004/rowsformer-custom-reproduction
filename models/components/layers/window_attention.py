@@ -55,13 +55,8 @@ class WindowAttention(nn.Module):
     keys = k.view(batch_windows, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
     values = v.view(batch_windows, seq_len, self.num_heads, self.head_dim).transpose(1, 2)
 
-    attn_scores = queries @ keys.transpose(-2, -1) # (batch, n_heads, seq_len, seq_len)
-
-    rel_bias = self._get_rel_pos_bias(batch_windows)       # (1, n_heads, seq_len, seq_len)
-    attn_scores = attn_scores + rel_bias                    # broadcast to (batch, n_heads, seq_len, seq_len)
-
-    attn_weights = F.softmax(attn_scores / (self.head_dim**0.5), dim=-1)
-
-    attn = (attn_weights @ values).transpose(1, 2)
+    # softmax((QK^T + bias) / sqrt(d)) V, computed by PyTorch's optimised kernel
+    rel_bias = self._get_rel_pos_bias(batch_windows) / (self.head_dim ** 0.5)  # (1, n_heads, seq_len, seq_len)
+    attn = F.scaled_dot_product_attention(queries, keys, values, attn_mask=rel_bias).transpose(1, 2)
     final_attn = attn.contiguous().view(batch_windows, seq_len, channels)
     return self.out_proj(final_attn)
