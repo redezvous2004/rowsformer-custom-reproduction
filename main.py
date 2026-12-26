@@ -51,13 +51,25 @@ def train_all(attacks, config, train_loader, valid_loader, device, out):
     train(encoder, decoder, noise_layer, train_loader, valid_loader, criterion, optimizer, scheduler, device,
           num_epochs=epochs, attack_type=attack, history=history, phase=name)
 
-  shared_history = []
-  run_phase('1-watermark', 0.0, 'none', config['epochs'][0], shared_history)
-  run_phase('2-balanced', 1.0, 'none', config['epochs'][1], shared_history)
   parts = (encoder, decoder, optimizer, scheduler)
-  shared = copy.deepcopy([part.state_dict() for part in parts])
+  # Each step is saved as soon as it ends, so a run cut short (a Colab runtime taken back) continues where it stopped.
+  shared_path = out / 'phases_1_2.pt'
+  saved = torch.load(shared_path, map_location=device, weights_only=True) if shared_path.exists() else None
+  if saved is not None and saved['config'] == config:
+    shared, shared_history = saved['states'], saved['history']
+    print(f'phases 1 and 2 loaded from {shared_path}', flush=True)
+  else:
+    shared_history = []
+    run_phase('1-watermark', 0.0, 'none', config['epochs'][0], shared_history)
+    run_phase('2-balanced', 1.0, 'none', config['epochs'][1], shared_history)
+    shared = copy.deepcopy([part.state_dict() for part in parts])
+    torch.save({'config': config, 'states': shared, 'history': shared_history}, shared_path)
 
   for attack in attacks:
+    done = out / f'{attack}.pth'
+    if done.exists() and torch.load(done, map_location='cpu', weights_only=True)['config'] == config:
+      print(f'{attack}: already trained, {done} kept', flush=True)
+      continue
     for part, state in zip(parts, shared):
       part.load_state_dict(copy.deepcopy(state))
     torch.manual_seed(config['seed'])
