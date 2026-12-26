@@ -76,33 +76,6 @@ would already give a perfect image.
 | 2. Make the watermark invisible | 1 | 1 | 0.5 | none | 10 |
 | 3. Resist one attack | 5 | 1 | 0.5 | the chosen one | 15 |
 
-Image and range losses are mean squared errors, the watermark loss is binary cross-entropy. AdamW, learning rate 2e-4 with cosine decay, batch size 4. Phases 1 and 2 are the
-same for all attacks and are trained once. After each phase the epoch with the best bit accuracy on 50 held-out training images is kept; the test images are never
-used for that.
-
-| Path | Content |
-|---|---|
-| `main.py`, `train.py` | Three-phase training, model selection |
-| `evaluate.py` | Whole test set, eight attacks at several strengths, figures |
-| `models/blocks/` | Encoder, decoder, and the noise layer with the differentiable attacks |
-| `models/components/LCESTB.py` | Swin Transformer block with channel enhancement |
-| `models/components/FETB.py` | Transformer block on frequencies (DCT) |
-| `models/components/layers/` | Window attention, window shift, relative position bias |
-
-### Two bugs of the first version
-
-Swin Transformer cuts the image into windows and, in every second block, first shifts it by half a window so that neighbouring windows exchange
-information. The shift must be undone afterwards. The first version of this code shifted by 4 pixels but moved back by 8, so the output was 4 pixels away from
-the residual it was added to.
-
-The frequency block had a smaller problem: 4 × 4 patches were flattened before the DCT, which made the transform one-dimensional. `tests/test_model.py`
-covers both. `--legacy` restores the old behaviour, for checkpoints trained with it.
-
-## Limits
-
-- Shifted windows also mix pixels from opposite borders of the image. The original Swin Transformer hides them with an attention mask; this code does not.
-- Each model is trained for one attack. Several attacks in a row, or JPEG compression, are not covered.
-
 ## Citation
 
 ```bibtex
