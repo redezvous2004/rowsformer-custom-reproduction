@@ -45,18 +45,6 @@ What it shows:
 - **It costs image quality**: 28 dB instead of 32 dB. At this size the watermark is visible as a colour tint in both cases.
 - **30° is not solved** (60 %), although angles up to 30° were in the training. Erasing parts of the image is a weakness of all three models.
 
-### Full-size model, one image
-
-From the [notebook](notebook/rowsformer.ipynb): `dim 64`, 128 × 128, 10 + 10 + 15 epochs.
-
-| Trained and tested on | PSNR | Bit accuracy |
-|---|---|---|
-| no attack | 44.2 dB | 100 % |
-| salt and pepper noise | 40.8 dB | 100 % |
-| rotation | 30.3 dB | 90.6 % |
-
-**These come from a single image**, and from code that had the two bugs described below. They show that the method works, not how well. Retraining at full size needs a GPU.
-
 ## Usage
 
 ```bash
