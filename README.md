@@ -53,14 +53,9 @@ What it shows:
 pip install -r requirements.txt
 ```
 
-Get [DIV2K](https://data.vision.ee.ethz.ch/cvl/DIV2K/) (the `LR_x8` files are enough for the small model: 75 MB in total), then:
+Get the `HR` files of [DIV2K](https://data.vision.ee.ethz.ch/cvl/DIV2K/) (about 4 GB), then, on a GPU:
 
 ```bash
-# small model on a CPU
-python main.py --train-dir data/DIV2K_train_LR_x8 --out runs/small --dim 16 --image-size 64 --batch-size 8 --lr 5e-4 --epochs 10 6 8
-python evaluate.py --test-dir data/DIV2K_valid_LR_x8 --runs runs/small --out results/small
-
-# full size, needs a GPU
 python main.py --train-dir data/DIV2K_train_HR --out runs/full
 python evaluate.py --test-dir data/DIV2K_valid_HR --runs runs/full --out results/full
 
