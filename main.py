@@ -1,7 +1,6 @@
 """Train one RoWSFormer model per attack with the 3-phase curriculum.
 
-    python main.py --train-dir data/DIV2K_train_HR --out runs/full                             # settings of the README, needs a GPU
-    python main.py --train-dir data/DIV2K_train_LR_x8 --out runs/small --dim 16 --image-size 64    # small version, runs on a CPU
+    python main.py --train-dir data/DIV2K_train_HR --out runs/full    # settings of the README, needs a GPU
 
 The last 50 training images are held out to choose the best epoch. The test images are only used by evaluate.py.
 """
