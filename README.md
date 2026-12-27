@@ -15,6 +15,36 @@ image + 64 bits → encoder (U-Net of Swin Transformer blocks) → watermarked i
 Two numbers matter: **PSNR** says how close the watermarked image is to the original (above about 35 dB the difference is hard to see), and **bit
 accuracy** says how much of the watermark is recovered (50 % is guessing).
 
+### Full-size model, whole test set
+
+`dim 64`, 128 × 128 images, 64 bits, trained on one Colab T4 GPU in 2 h 10 min for the three models (one run each, phases 1 and 2 shared):
+750 DIV2K images, 10 + 10 + 15 epochs, batch size 4, learning rate 2e-4. Tested on the 100 DIV2K validation images. All strengths are in
+[table.md](results/full/table.md); the run itself is in [the notebook](notebook/rowsformer.ipynb).
+
+| Bit accuracy (%) after | Trained without attack | Trained on salt and pepper | Trained on rotation |
+|---|---|---|---|
+| No attack | 99.8 | 99.9 | 99.2 |
+| Gaussian noise, σ 0.05 | 71.6 | 96.0 | 95.6 |
+| Salt and pepper, 5 % of pixels | 83.5 | 99.8 | 98.4 |
+| Gaussian blur, σ 1 | 50.5 | 50.5 | 99.1 |
+| Median blur, 5 × 5 | 50.5 | 51.8 | 98.7 |
+| 30 % of the area erased | 73.1 | 74.3 | 70.5 |
+| 40 % of the values erased | 54.2 | 71.3 | 64.7 |
+| Shrunk to 60 % and back | 50.5 | 50.5 | 99.1 |
+| Rotation, 10° | 50.5 | 52.5 | 98.1 |
+| Rotation, 20° | 50.5 | 50.5 | 89.6 |
+| Rotation, 30° | 50.4 | 50.5 | 71.8 |
+| **PSNR (dB)** | **41.5** | **36.9** | **28.4** |
+
+![Original, watermarked, difference and image after the attack](results/full/none.png)
+
+What it shows:
+
+- **Without an attack the full model is almost perfect**: all bits are read back and the watermark is invisible at 41.5 dB, against 95 % and 32.4 dB for the small model.
+- **Rotation training does most of the work again**: rotations up to 20°, blur and shrinking keep 89–99 % of the bits, and 30° goes from 60 % (small) to 72 %.
+- **The price is the same as before**: 28.4 dB, and the watermark shows as a colour shift ([picture](results/full/rotation.png)).
+- **The models trained without rotation are more fragile than the small ones**: blur, shrinking or a 10° rotation leave them at 50 %. Erasing parts of the image is still a weakness of all three.
+
 ### Small model, whole test set
 
 `dim 16`, 64 × 64 images, 64 bits, trained on a CPU in about 90 minutes for the three models (one run each): 750 DIV2K images, 10 + 6 + 8 epochs, batch size 8,
