@@ -40,10 +40,12 @@ accuracy** says how much of the watermark is recovered (50 % is guessing).
 
 What it shows:
 
-- **Without an attack the full model is almost perfect**: all bits are read back and the watermark is invisible at 41.5 dB, against 95 % and 32.4 dB for the small model.
-- **Rotation training does most of the work again**: rotations up to 20°, blur and shrinking keep 89–99 % of the bits, and 30° goes from 60 % (small) to 72 %.
-- **The price is the same as before**: 28.4 dB, and the watermark shows as a colour shift ([picture](results/full/rotation.png)).
-- **The models trained without rotation are more fragile than the small ones**: blur, shrinking or a 10° rotation leave them at 50 %. Erasing parts of the image is still a weakness of all three.
+- **Without an attack the model is almost perfect**: 99.8 % of the bits are read back and the watermark is invisible at 41.5 dB.
+- **Training on an attack is what gives resistance to it.** Without it, blur, shrinking or a 10° rotation bring the watermark down to 50 %, which is guessing.
+- **Rotation training also protects against blur and shrinking**, which it never saw: rotations up to 20°, blur and shrinking keep 89–99 % of the bits.
+  A likely reason is that rotating resamples the image, so the model has to avoid fine pixel patterns.
+- **It costs image quality**: 28.4 dB, and the watermark shows as a colour shift ([picture](results/full/rotation.png)).
+- **30° is not solved** (72 %), although angles up to 30° were in the training. Erasing parts of the image is a weakness of all three models.
 
 ## Usage
 
