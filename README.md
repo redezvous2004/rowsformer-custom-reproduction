@@ -15,7 +15,7 @@ image + 64 bits → encoder (U-Net of Swin Transformer blocks) → watermarked i
 Two numbers matter: **PSNR** says how close the watermarked image is to the original (above about 35 dB the difference is hard to see), and **bit
 accuracy** says how much of the watermark is recovered (50 % is guessing).
 
-### Full-size model, whole test set
+### Full-size model
 
 `dim 64`, 128 × 128 images, 64 bits, trained on one Colab T4 GPU in 2 h 10 min for the three models (one run each, phases 1 and 2 shared):
 750 DIV2K images, 10 + 10 + 15 epochs, batch size 4, learning rate 2e-4. Tested on the 100 DIV2K validation images. All strengths are in
@@ -44,36 +44,6 @@ What it shows:
 - **Rotation training does most of the work again**: rotations up to 20°, blur and shrinking keep 89–99 % of the bits, and 30° goes from 60 % (small) to 72 %.
 - **The price is the same as before**: 28.4 dB, and the watermark shows as a colour shift ([picture](results/full/rotation.png)).
 - **The models trained without rotation are more fragile than the small ones**: blur, shrinking or a 10° rotation leave them at 50 %. Erasing parts of the image is still a weakness of all three.
-
-### Small model, whole test set
-
-`dim 16`, 64 × 64 images, 64 bits, trained on a CPU in about 90 minutes for the three models (one run each): 750 DIV2K images, 10 + 6 + 8 epochs, batch size 8,
-learning rate 5e-4. Tested on the 100 DIV2K validation images. All strengths are in [table.md](results/small/table.md).
-
-| Bit accuracy (%) after | Trained without attack | Trained on salt and pepper | Trained on rotation |
-|---|---|---|---|
-| No attack | 95.1 | 94.7 | 92.2 |
-| Gaussian noise, σ 0.05 | 92.5 | 93.3 | 90.2 |
-| Salt and pepper, 5 % of pixels | 92.5 | 94.7 | 91.5 |
-| Gaussian blur, σ 1 | 64.0 | 69.3 | 93.0 |
-| Median blur, 5 × 5 | 64.9 | 70.6 | 92.2 |
-| 30 % of the area erased | 78.9 | 79.4 | 68.7 |
-| 40 % of the values erased | 77.4 | 79.6 | 76.9 |
-| Shrunk to 60 % and back | 64.7 | 70.1 | 92.6 |
-| Rotation, 10° | 54.2 | 56.2 | 92.3 |
-| Rotation, 20° | 51.9 | 52.7 | 81.4 |
-| Rotation, 30° | 51.3 | 51.0 | 60.3 |
-| **PSNR (dB)** | **32.4** | **30.7** | **28.0** |
-
-![Original, watermarked, difference and rotated image](results/small/rotation.png)
-
-What it shows:
-
-- **Training on an attack is what gives resistance to it.** Without it, a 10° rotation destroys the watermark (54 %, close to guessing); with it, 92 % of the bits survive.
-- **Rotation training also protects against blur and shrinking**, which it never saw. A likely reason is that rotating resamples the image, so the model
-  has to avoid fine pixel patterns.
-- **It costs image quality**: 28 dB instead of 32 dB. At this size the watermark is visible as a colour tint in both cases.
-- **30° is not solved** (60 %), although angles up to 30° were in the training. Erasing parts of the image is a weakness of all three models.
 
 ## Usage
 
